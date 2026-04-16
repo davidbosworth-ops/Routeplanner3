@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flight Tracker</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useEffect, useRef } = React;
+
+const AIRLINES = [“Air Canada”, “American Airlines”, “British Airways”, “Delta Air Lines”, “Emirates”, “Japan Airlines”, “KLM”, “Lufthansa”, “Qantas”, “Singapore Airlines”, “United Airlines”, “Other”];
+const CABIN_CLASSES = [“business”, “premiumEconomy”, “economy”];
+const CABIN_LABELS = { economy: “Economy”, premiumEconomy: “Prem Eco”, business: “Bus/First” };
+
+// ── Known airports for type-ahead ──────────────────────────────────
+const KNOWN_AIRPORTS = [
+{ code: “PHX”, city: “Phoenix, AZ” },
+{ code: “IAH”, city: “Houston, TX” },
+{ code: “AMS”, city: “Amsterdam, Netherlands” },
+{ code: “LHR”, city: “London, UK” },
+{ code: “SFO”, city: “San Francisco, CA” },
+{ code: “LAX”, city: “Los Angeles, CA” },
+{ code: “ORD”, city: “Chicago, IL” },
+{ code: “JFK”, city: “New York, NY” },
+{ code: “EWR”, city: “Newark, NJ” },
+{ code: “DEN”, city: “Denver, CO” },
+{ code: “ATL”, city: “Atlanta, GA” },
+{ code: “SEA”, city: “Seattle, WA” },
+{ code: “BOS”, city: “Boston, MA” },
+{ code: “MIA”, city: “Miami, FL” },
+{ code: “IAD”, city: “Washington, DC” },
+{ code: “LGW”, city: “London Gatwick, UK” },
+{ code: “CDG”, city: “Paris, France” },
+{ code: “FRA”, city: “Frankfurt, Germany” },
+{ code: “MUC”, city: “Munich, Germany” },
+{ code: “FCO”, city: “Rome, Italy” },
+{ code: “MAD”, city: “Madrid, Spain” },
+{ code: “BCN”, city: “Barcelona, Spain” },
+{ code: “ZRH”, city: “Zurich, Switzerland” },
+{ code: “GRU”, city: “São Paulo, Brazil” },
+{ code: “EZE”, city: “Buenos Aires, Argentina” },
+{ code: “BOG”, city: “Bogotá, Colombia” },
+{ code: “LIM”, city: “Lima, Peru” },
+{ code: “MEX”, city: “Mexico City, Mexico” },
+{ code: “CUN”, city: “Cancún, Mexico” },
+{ code: “PTY”, city: “Panama City, Panama” },
+{ code: “SJO”, city: “San José, Costa Rica” },
+];
+
+function generateId() { return Math.random().toString(36).slice(2, 9); }
+
+// ── Data factories ─────────────────────────────────────────────────
+function emptyPassengerLoads() {
+return {
+cabinLoads: {
+economy:        { availableSeats: “”, upgradableRevenue: “”, posSA0: “”, posSA1: “”, actualSeats: “”, myActualPosition: “” },
+premiumEconomy: { availableSeats: “”, upgradableRevenue: “”, posSA0: “”, posSA1: “”, actualSeats: “”, myActualPosition: “” },
+business:       { availableSeats: “”, upgradableRevenue: “”, posSA0: “”, posSA1: “”, actualSeats: “”, myActualPosition: “” },
+}
+};
+}
+
+function emptyFlight() {
+return {
+id: generateId(),
+depCode: “”, depCity: “”,
+arrCode: “”, arrCity: “”,
+airline: “”,
+aircraft: “”,
+departureDate: “”, departureTime: “”,
+departureTimeEstimated: false,
+arrivalDate: “”, arrivalTime: “”,
+arrivalTimeEstimated: false,
+durationHours: “”, durationMinutes: “”,
+durationEstimated: false,
+tripCost: “”,
+sa1Estimated: false,
+passengerLoads: emptyPassengerLoads(),
+};
+}
+
+const TRIP_TYPES = [
+{ value: “”, label: “Select trip type…” },
+{ value: “to_europe”, label: “Traveling to Europe” },
+{ value: “from_europe”, label: “Traveling from Europe” },
+{ value: “to_south_america”, label: “Traveling to South America” },
+{ value: “from_south_america”, label: “Traveling from South America” },
+{ value: “to_central_america”, label: “Traveling to Central America” },
+{ value: “from_central_america”, label: “Traveling from Central America” },
+{ value: “within_us”, label: “Traveling within the United States” },
+];
+
+function emptyTrip() {
+return { id: generateId(), tripType: “”, dateFrom: “”, dateTo: “” };
+}
+
+// ── CSS ────────────────────────────────────────────────────────────
+const css = `
+@import url(‘https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&display=swap’);
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+–bg:#0a0d14;–surface:#10131c;–surface2:#161b28;
+–border:#222840;–border2:#2e3555;
+–accent:#4f8ef7;–accent2:#7eb8f9;
+–gold:#e8b84b;–gold2:#f5d585;
+–text:#e8ecf7;–muted:#6b7494;–danger:#f55656;
+–mono:‘DM Mono’,monospace;–sans:‘Syne’,sans-serif;
+}
+body{background:var(–bg);color:var(–text);font-family:var(–sans);min-height:100vh}
+.app{max-width:1100px;margin:0 auto;padding:32px 20px 80px}
+
+.header{display:flex;align-items:center;gap:16px;margin-bottom:40px;padding-bottom:24px;border-bottom:1px solid var(–border)}
+.header h1{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.header h1 span{color:var(–accent)}
+
+.btn{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:10px;border:none;font-family:var(–sans);font-size:13px;font-weight:600;cursor:pointer;transition:all .18s}
+.btn-primary{background:var(–accent);color:#fff}.btn-primary:hover{background:var(–accent2)}
+.btn-ghost{background:transparent;color:var(–muted);border:1px solid var(–border2)}.btn-ghost:hover{color:var(–text);border-color:var(–accent)}
+.btn-danger{background:transparent;color:var(–danger);border:1px solid transparent}.btn-danger:hover{border-color:var(–danger);background:rgba(245,86,86,.08)}
+.btn-gold{background:var(–gold);color:#0a0d14}.btn-gold:hover{background:var(–gold2)}
+.btn-sm{padding:5px 12px;font-size:12px}.btn-xs{padding:3px 9px;font-size:11px}
+
+.tabs{display:flex;gap:2px;background:var(–surface2);border:1px solid var(–border);border-radius:12px;padding:4px;margin-bottom:28px}
+.tab{flex:1;padding:9px 16px;border-radius:9px;border:none;font-family:var(–sans);font-size:13px;font-weight:600;cursor:pointer;transition:all .18s;color:var(–muted);background:transparent;text-align:center}
+.tab:hover{color:var(–text)}
+.tab.active{background:var(–surface);color:var(–text);box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.tab.active.trips{color:var(–accent)}
+.tab.active.flights{color:var(–accent2)}
+
+.card{background:var(–surface);border:1px solid var(–border);border-radius:14px;padding:24px;margin-bottom:20px}
+.card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}
+
+.field-row{display:grid;gap:14px;margin-bottom:14px}
+.cols-2{grid-template-columns:1fr 1fr}
+.cols-3{grid-template-columns:1fr 1fr 1fr}
+.cols-4{grid-template-columns:1fr 1fr 1fr 1fr}
+
+.field{position:relative}
+.field label{display:block;font-size:11px;font-weight:600;color:var(–muted);letter-spacing:.8px;text-transform:uppercase;margin-bottom:6px;font-family:var(–mono)}
+.field input,.field select{width:100%;background:var(–surface2);border:1px solid var(–border2);border-radius:8px;padding:9px 12px;font-family:var(–mono);font-size:13px;color:var(–text);outline:none;transition:border-color .18s}
+.field input:focus,.field select:focus{border-color:var(–accent)}
+.field select option{background:var(–surface2)}
+.field input::placeholder{color:var(–muted);opacity:.5}
+
+/* Airport combobox */
+.ac-wrap{position:relative}
+.ac-dropdown{position:absolute;top:calc(100% + 3px);left:0;right:0;background:var(–surface);border:1px solid var(–border2);border-radius:8px;z-index:100;overflow:hidden;box-shadow:0 10px 32px rgba(0,0,0,.5)}
+.ac-opt{display:flex;align-items:center;gap:10px;padding:8px 12px;cursor:pointer;transition:background .1s;border-bottom:1px solid var(–border)}
+.ac-opt:last-child{border-bottom:none}
+.ac-opt:hover,.ac-opt.hi{background:rgba(79,142,247,.13)}
+.ac-opt-code{font-family:var(–mono);font-size:13px;font-weight:700;color:var(–accent2);min-width:36px}
+.ac-opt-city{font-family:var(–mono);font-size:12px;color:var(–muted)}
+
+.divider{border:none;border-top:1px solid var(–border);margin:20px 0}
+.section-label{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(–gold);margin-bottom:14px;font-family:var(–mono);display:flex;align-items:center;gap:8px}
+.section-label::after{content:’’;flex:1;height:1px;background:var(–border)}
+
+.cabin-table{width:100%;border-collapse:collapse;margin-top:8px;font-family:var(–mono);font-size:12px}
+.cabin-table th{color:var(–muted);font-weight:500;text-align:center;padding:6px 8px;border-bottom:1px solid var(–border);font-size:11px;letter-spacing:.4px;white-space:nowrap}
+.cabin-table th:first-child{text-align:left;width:130px}
+.cabin-table td{padding:4px 5px;vertical-align:middle}
+.cabin-table td:first-child{padding:4px 8px}
+.cabin-table tr:not(:last-child) td{border-bottom:1px solid var(–border)}
+.cabin-table td input{width:100%;background:var(–surface);border:1px solid var(–border2);border-radius:6px;padding:4px 6px;font-family:var(–mono);font-size:12px;color:var(–text);outline:none;text-align:center}
+.cabin-table td input:focus{border-color:var(–accent)}
+.cabin-table td.highlight input{border-color:rgba(79,142,247,.4);color:var(–accent2)}
+.cabin-table td.highlight input:focus{border-color:var(–accent)}
+.cabin-label{font-weight:600;color:var(–text);font-size:12px}
+
+.trip-card{border-left:3px solid var(–accent)}
+.trip-route{font-size:20px;font-weight:800;letter-spacing:-.5px}
+.trip-route .arr{color:var(–accent);margin:0 10px}
+.trip-date{font-family:var(–mono);font-size:12px;color:var(–muted);margin-top:4px}
+
+.flight-card{background:var(–surface2);border:1px solid var(–border2);border-radius:12px;padding:18px;margin-top:14px}
+.fl-route{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.fl-iata{font-family:var(–mono);font-size:20px;font-weight:500;color:var(–accent2)}
+.fl-meta{font-family:var(–mono);font-size:11px;color:var(–muted)}
+
+.coll-btn{background:none;border:none;color:var(–muted);cursor:pointer;font-size:12px;font-family:var(–mono);display:flex;align-items:center;gap:6px;padding:4px 0}
+.coll-btn:hover{color:var(–text)}
+
+.empty{text-align:center;padding:48px 24px;color:var(–muted);font-family:var(–mono)}
+.empty .ico{font-size:36px;margin-bottom:12px}
+
+.tag{display:inline-block;background:rgba(79,142,247,.15);color:var(–accent2);border-radius:4px;padding:2px 7px;font-family:var(–mono);font-size:11px;font-weight:500}
+.tag-gold{background:rgba(232,184,75,.15);color:var(–gold2)}
+
+@media(max-width:640px){
+.cols-2,.cols-3,.cols-4{grid-template-columns:1fr 1fr}
+}
+`;
+
+// ── AirportInput ───────────────────────────────────────────────────
+// Combobox: shows suggestions from KNOWN_AIRPORTS while typing,
+// but always allows freeform entry. Selecting a suggestion fills
+// both code and city via onSelect({ code, city }).
+function AirportInput({ label, code, city, onCodeChange, onCityChange, onSelect }) {
+const [open, setOpen] = useState(false);
+const [hi, setHi] = useState(0);
+const wrapRef = useRef(null);
+
+const query = code;
+const suggestions = query.length > 0
+? KNOWN_AIRPORTS.filter(a =>
+a.code.startsWith(query.toUpperCase()) ||
+a.city.toUpperCase().includes(query.toUpperCase())
+)
+: [];
+
+useEffect(() => {
+function handler(e) {
+if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+}
+document.addEventListener(“mousedown”, handler);
+return () => document.removeEventListener(“mousedown”, handler);
+}, []);
+
+function handleCodeChange(e) {
+onCodeChange(e.target.value.toUpperCase());
+setOpen(true);
+setHi(0);
+}
+
+function pick(airport) {
+onSelect(airport);
+setOpen(false);
+}
+
+function handleKey(e) {
+if (!open || suggestions.length === 0) return;
+if (e.key === “ArrowDown”) { setHi(i => Math.min(i + 1, suggestions.length - 1)); e.preventDefault(); }
+else if (e.key === “ArrowUp”) { setHi(i => Math.max(i - 1, 0)); e.preventDefault(); }
+else if (e.key === “Enter”) { pick(suggestions[hi]); e.preventDefault(); }
+else if (e.key === “Escape”) setOpen(false);
+}
+
+return (
+<div style={{ display: “contents” }}>
+<div className="field">
+<label>{label} (IATA)</label>
+<div className="ac-wrap" ref={wrapRef}>
+<input
+value={code}
+placeholder=“e.g. JFK”
+maxLength={4}
+onChange={handleCodeChange}
+onFocus={() => { if (suggestions.length > 0) setOpen(true); }}
+onKeyDown={handleKey}
+style={{ textTransform: “uppercase”, width: “100%”, background: “var(–surface2)”, border: “1px solid var(–border2)”, borderRadius: 8, padding: “9px 12px”, fontFamily: “var(–mono)”, fontSize: 13, color: “var(–text)”, outline: “none” }}
+/>
+{open && suggestions.length > 0 && (
+<div className="ac-dropdown">
+{suggestions.map((a, i) => (
+<div
+key={a.code}
+className={`ac-opt${i === hi ? " hi" : ""}`}
+onMouseDown={() => pick(a)}
+onMouseEnter={() => setHi(i)}
+>
+<span className="ac-opt-code">{a.code}</span>
+<span className="ac-opt-city">{a.city}</span>
+</div>
+))}
+</div>
+)}
+</div>
+</div>
+<div className="field">
+<label>City</label>
+<input
+value={city}
+placeholder=“e.g. New York”
+onChange={e => onCityChange(e.target.value)}
+style={{ width: “100%”, background: “var(–surface2)”, border: “1px solid var(–border2)”, borderRadius: 8, padding: “9px 12px”, fontFamily: “var(–mono)”, fontSize: 13, color: “var(–text)”, outline: “none” }}
+/>
+</div>
+</div>
+);
+}
+
+// ── Field ──────────────────────────────────────────────────────────
+function Field({ label, children }) {
+return <div className="field"><label>{label}</label>{children}</div>;
+}
+
+// ── CabinLoads ─────────────────────────────────────────────────────
+const CABIN_FIELDS = [
+{ key: “availableSeats”,    label: “Avail Seats”,     accent: false },
+{ key: “upgradableRevenue”, label: “Upgradable Rev.”, accent: false },
+{ key: “posSA0”,            label: “My Pos (SA0)”,    accent: “blue” },
+{ key: “posSA1”,            label: “My Pos (SA1)”,    accent: “blue” },
+{ key: “actualSeats”,       label: “Actual Avail.”,   accent: “gold” },
+{ key: “myActualPosition”,  label: “My Actual Pos”,   accent: “gold” },
+];
+
+function CabinLoads({ loads, onChange }) {
+function upd(cabin, field, val) {
+onChange({ …loads, cabinLoads: { …loads.cabinLoads, [cabin]: { …loads.cabinLoads[cabin], [field]: val } } });
+}
+function inp(cabin, field) {
+return <input type=“number” min=“0” placeholder=”—” value={loads.cabinLoads[cabin][field] ?? “”} onChange={e => upd(cabin, field, e.target.value)} />;
+}
+return (
+<table className="cabin-table">
+<thead>
+<tr>
+<th></th>
+{CABIN_CLASSES.map(c => <th key={c} style={{ color: “var(–text)”, fontWeight: 700 }}>{CABIN_LABELS[c]}</th>)}
+</tr>
+</thead>
+<tbody>
+{CABIN_FIELDS.map(({ key, label, accent }) => (
+<tr key={key}>
+<td>
+<span className=“cabin-label” style={{
+color: accent === “gold” ? “var(–gold)” : accent === “blue” ? “var(–accent2)” : “var(–muted)”,
+fontWeight: accent ? 600 : 400,
+fontSize: 11,
+}}>{label}</span>
+</td>
+{CABIN_CLASSES.map(c => (
+<td key={c} className={accent ? “highlight” : “”} style={accent === “gold” ? { “–accent2”: “var(–gold)” } : {}}>
+{inp(c, key)}
+</td>
+))}
+</tr>
+))}
+</tbody>
+</table>
+);
+}
+
+// ── PassengerLoadsEditor ───────────────────────────────────────────
+function PassengerLoadsEditor({ loads, onChange }) {
+const upd = patch => onChange({ …loads, …patch });
+return (
+<div>
+<CabinLoads loads={loads} onChange={l => upd({ cabinLoads: l.cabinLoads })} />
+</div>
+);
+}
+
+// ── FlightEditor ───────────────────────────────────────────────────
+function FlightEditor({ flight, onChange, onDelete }) {
+const [expanded, setExpanded] = useState(true);
+const [loadsOpen, setLoadsOpen] = useState(false);
+function upd(field, val) { onChange({ …flight, [field]: val }); }
+
+return (
+<div className=“card” style={{ borderLeft: “3px solid var(–accent2)” }}>
+<div className=“card-header” style={{ marginBottom: 0 }}>
+<div>
+<div className="fl-route">
+<span className="fl-iata">{flight.depCode || “???”}</span>
+<span style={{ color: “var(–border2)”, fontSize: 20 }}> ✈ </span>
+<span className="fl-iata">{flight.arrCode || “???”}</span>
+{flight.airline && <span className=“tag” style={{ marginLeft: 10 }}>{flight.airline}</span>}
+</div>
+<div className="fl-meta">
+{flight.depCity && flight.arrCity ? `${flight.depCity} → ${flight.arrCity}` : “”}
+{flight.departureDate ? `  ·  ${flight.departureDate}` : “”}
+{(flight.durationHours !== “” || flight.durationMinutes !== “”) ? `  ·  ${flight.durationHours || 0}h ${flight.durationMinutes || 0}m${flight.durationEstimated ? " (est.)" : ""}` : “”}
+{flight.aircraft ? `  ·  ${flight.aircraft}` : “”}
+</div>
+</div>
+<div style={{ display: “flex”, gap: 6 }}>
+<button className=“btn btn-ghost btn-xs” onClick={() => setExpanded(!expanded)}>{expanded ? “Collapse” : “Expand”}</button>
+<button className="btn btn-danger btn-xs" onClick={onDelete}>Remove</button>
+</div>
+</div>
+
+```
+  {expanded && (
+    <div style={{ marginTop: 18 }}>
+      <div className="section-label">Route</div>
+      <div className="field-row cols-2">
+        <AirportInput
+          label="Departure Airport"
+          code={flight.depCode} city={flight.depCity}
+          onCodeChange={v => upd("depCode", v)}
+          onCityChange={v => upd("depCity", v)}
+          onSelect={a => { upd("depCode", a.code); onChange({ ...flight, depCode: a.code, depCity: a.city }); }}
+        />
+      </div>
+      <div className="field-row cols-2">
+        <AirportInput
+          label="Arrival Airport"
+          code={flight.arrCode} city={flight.arrCity}
+          onCodeChange={v => upd("arrCode", v)}
+          onCityChange={v => upd("arrCity", v)}
+          onSelect={a => { onChange({ ...flight, arrCode: a.code, arrCity: a.city }); }}
+        />
+      </div>
+
+      <div className="section-label">Flight Details</div>
+      {(flight.durationEstimated || flight.arrivalTimeEstimated || flight.departureTimeEstimated || flight.sa1Estimated) && (
+        <div style={{ background: "rgba(232,184,75,.1)", border: "1px solid rgba(232,184,75,.3)", borderRadius: 8, padding: "8px 12px", marginBottom: 12, fontFamily: "var(--mono)", fontSize: 11, color: "var(--gold)", display: "flex", flexWrap: "wrap", gap: 10 }}>
+          ⚠ Estimated values:{" "}
+          {flight.departureTimeEstimated && <span>Departure time</span>}
+          {flight.arrivalTimeEstimated && <span>Arrival time</span>}
+          {flight.durationEstimated && <span>Flight duration</span>}
+          {flight.sa1Estimated && <span>SA1 positions</span>}
+        </div>
+      )}
+      <div className="field-row cols-2">
+        <Field label="Flight Number / Airline">
+          <input value={flight.airline} placeholder="e.g. UA 1373" onChange={e => upd("airline", e.target.value)} />
+        </Field>
+        <Field label="Aircraft">
+          <input value={flight.aircraft || ""} placeholder="e.g. Boeing 737-900" onChange={e => upd("aircraft", e.target.value)} />
+        </Field>
+      </div>
+      <div className="field-row cols-2">
+        <Field label="Trip Cost (USD)">
+          <input type="number" min="0" step="0.01" placeholder="0.00" value={flight.tripCost} onChange={e => upd("tripCost", e.target.value)} />
+        </Field>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Field label={`Duration (hrs)${flight.durationEstimated ? " *est" : ""}`}>
+            <input type="number" min="0" placeholder="0" value={flight.durationHours ?? ""} onChange={e => upd("durationHours", e.target.value)} />
+          </Field>
+          <Field label="(min)">
+            <input type="number" min="0" max="59" placeholder="0" value={flight.durationMinutes ?? ""} onChange={e => upd("durationMinutes", e.target.value)} />
+          </Field>
+        </div>
+      </div>
+      <div className="field-row cols-4">
+        <Field label="Departure Date"><input type="date" value={flight.departureDate} onChange={e => upd("departureDate", e.target.value)} /></Field>
+        <Field label={`Dep Time${flight.departureTimeEstimated ? " *est" : ""}`}><input type="time" value={flight.departureTime} onChange={e => upd("departureTime", e.target.value)} style={flight.departureTimeEstimated ? { borderColor: "rgba(232,184,75,.5)", color: "var(--gold)" } : {}} /></Field>
+        <Field label="Arrival Date"><input type="date" value={flight.arrivalDate} onChange={e => upd("arrivalDate", e.target.value)} /></Field>
+        <Field label={`Arr Time${flight.arrivalTimeEstimated ? " *est" : ""}`}><input type="time" value={flight.arrivalTime} onChange={e => upd("arrivalTime", e.target.value)} style={flight.arrivalTimeEstimated ? { borderColor: "rgba(232,184,75,.5)", color: "var(--gold)" } : {}} /></Field>
+      </div>
+
+      <hr className="divider" />
+      <button className="coll-btn" onClick={() => setLoadsOpen(!loadsOpen)}>
+        <span>{loadsOpen ? "▼" : "▶"}</span> Passenger Loads
+      </button>
+      {loadsOpen && (
+        <div style={{ marginTop: 14 }}>
+          <PassengerLoadsEditor loads={flight.passengerLoads} onChange={l => upd("passengerLoads", l)} />
+        </div>
+      )}
+    </div>
+  )}
+</div>
+```
+
+);
+}
+
+// ── Airport geography sets ─────────────────────────────────────────
+// Used to filter flights by region for trip type matching.
+// Identified by IATA code. Extend as needed.
+const US_AIRPORTS = new Set([
+“ATL”,“BOS”,“CLT”,“DEN”,“DFW”,“DTW”,“EWR”,“FLL”,“HNL”,“IAD”,“IAH”,“JFK”,
+“LAS”,“LAX”,“MCO”,“MDW”,“MIA”,“MSP”,“ORD”,“PDX”,“PHL”,“PHX”,“RDU”,“SEA”,
+“SFO”,“SJC”,“SLC”,“SNA”,“STL”,“TPA”,“BWI”,“DCA”,“LGA”,“OAK”,“SAN”,“HOU”,
+“AUS”,“BNA”,“CVG”,“DAL”,“IND”,“MCI”,“MKE”,“MSY”,“OMA”,“PIT”,“RIC”,“RSW”,
+“SAT”,“TUL”,“ABQ”,“ANC”,“BDL”,“BHM”,“BUF”,“CHS”,“CLE”,“CMH”,“DAB”,“DSM”,
+“ELP”,“FAT”,“FSD”,“GRR”,“GSO”,“GSP”,“HSV”,“ICT”,“JAX”,“LIT”,“MEM”,“MOB”,
+“OKC”,“ONT”,“ORF”,“PBI”,“PNS”,“PWM”,“ROC”,“SBN”,“SDF”,“SRQ”,“SYR”,“TYS”,
+]);
+
+const EUROPEAN_AIRPORTS = new Set([
+“LHR”,“LGW”,“STN”,“LCY”,“LTN”,“MAN”,“EDI”,“GLA”,“BHX”,“BRS”,  // UK
+“CDG”,“ORY”,“LYS”,“NCE”,“MRS”,                                  // France
+“AMS”,“RTM”,“EIN”,                                              // Netherlands
+“FRA”,“MUC”,“DUS”,“TXL”,“BER”,“HAM”,“CGN”,“STR”,“NUE”,         // Germany
+“MAD”,“BCN”,“AGP”,“PMI”,“VLC”,“SVQ”,“BIO”,                     // Spain
+“FCO”,“MXP”,“LIN”,“VCE”,“NAP”,“BGY”,“CIA”,“PMO”,               // Italy
+“ZRH”,“GVA”,“BSL”,                                              // Switzerland
+“VIE”,“SZG”,“INN”,                                              // Austria
+“BRU”,“CRL”,                                                    // Belgium
+“ARN”,“GOT”,“MMX”,                                              // Sweden
+“CPH”,“AAL”,“BLL”,                                              // Denmark
+“OSL”,“BGO”,“TRF”,                                              // Norway
+“HEL”,“OUL”,“TMP”,                                              // Finland
+“DUB”,“SNN”,“ORK”,                                              // Ireland
+“LIS”,“OPO”,“FAO”,                                              // Portugal
+“ATH”,“SKG”,“HER”,“RHO”,                                        // Greece
+“WAW”,“KRK”,“GDN”,                                              // Poland
+“PRG”,                                                          // Czech
+“BUD”,                                                          // Hungary
+“OTP”,“CLJ”,                                                    // Romania
+“SOF”,                                                          // Bulgaria
+“ZAG”,“SPU”,“DBV”,                                              // Croatia
+“IST”,“SAW”,“AYT”,“ADB”,“ESB”,“GZT”,                           // Turkey
+“TLL”,“RIX”,“VNO”,                                              // Baltics
+“KEF”,                                                          // Iceland
+“GEN”,“TRN”,“BLQ”,“TSF”,“TRS”,“PSA”,“FLR”,“PMF”,               // more Italy
+]);
+
+const SOUTH_AMERICA_AIRPORTS = new Set([
+“GRU”,“GIG”,“BSB”,“SSA”,“FOR”,“REC”,“POA”,“BEL”,“MAO”,“CWB”,   // Brazil
+“EZE”,“AEP”,“COR”,“MDZ”,“BRC”,“IGR”,                            // Argentina
+“SCL”,“PMC”,“IQQ”,“ANF”,“CCP”,                                  // Chile
+“BOG”,“MDE”,“CLO”,“CTG”,“BAQ”,                                  // Colombia
+“LIM”,“CUZ”,“AQP”,                                              // Peru
+“UIO”,“GYE”,                                                    // Ecuador
+“CCS”,“MAR”,                                                    // Venezuela
+“MVD”,                                                          // Uruguay
+“ASU”,                                                          // Paraguay
+“LPB”,“CBB”,“SRE”,                                              // Bolivia
+“GEO”,                                                          // Guyana
+]);
+
+const CENTRAL_AMERICA_AIRPORTS = new Set([
+“MEX”,“CUN”,“GDL”,“MTY”,“TIJ”,“SJD”,“HMO”,“MID”,               // Mexico
+“GUA”,                                                          // Guatemala
+“SAL”,                                                          // El Salvador
+“TGU”,                                                          // Honduras
+“MGA”,                                                          // Nicaragua
+“SJO”,“LIR”,                                                    // Costa Rica
+“PTY”,“BLB”,                                                    // Panama
+“BZE”,                                                          // Belize
+// Caribbean
+“SJU”,“BQN”,“PSE”,                                              // Puerto Rico
+“STT”,“STX”,“STJ”,                                              // USVI
+“NAS”,“GGT”,“ELH”,“MHH”,                                        // Bahamas
+“MBJ”,“KIN”,“OCJ”,                                              // Jamaica
+“HAV”,“VRA”,“HOG”,                                              // Cuba
+“SDQ”,“PUJ”,“STI”,                                              // Dominican Rep.
+“PAP”,                                                          // Haiti
+“ANU”,“SXM”,“PTP”,“MQ”,“FDF”,“BBR”,                             // Eastern Caribbean
+“BGI”,“TAB”,                                                    // Barbados/T&T
+“POS”,                                                          // Trinidad
+“GND”,                                                          // Grenada
+“SVD”,“VCT”,                                                    // St. Vincent
+“SLU”,“UVF”,                                                    // St. Lucia
+“DOM”,“DCF”,                                                    // Dominica
+“SKB”,“NEV”,                                                    // St. Kitts
+“AXA”,“SFG”,                                                    // Anguilla/St. Martin
+“EIS”,“VIJ”,                                                    // BVI
+“GCM”,“LYB”,                                                    // Cayman
+“BON”,“CUR”,“AUA”,                                              // ABC islands
+“STM”,                                                          // extra
+]);
+
+// Returns the region set for a given trip type direction
+function getRegionSets(tripType) {
+switch (tripType) {
+case “to_europe”:       return { dep: US_AIRPORTS, arr: EUROPEAN_AIRPORTS };
+case “from_europe”:     return { dep: EUROPEAN_AIRPORTS, arr: US_AIRPORTS };
+case “to_south_america”:   return { dep: US_AIRPORTS, arr: SOUTH_AMERICA_AIRPORTS };
+case “from_south_america”: return { dep: SOUTH_AMERICA_AIRPORTS, arr: US_AIRPORTS };
+case “to_central_america”: return { dep: US_AIRPORTS, arr: CENTRAL_AMERICA_AIRPORTS };
+case “from_central_america”: return { dep: CENTRAL_AMERICA_AIRPORTS, arr: US_AIRPORTS };
+case “within_us”: return { dep: US_AIRPORTS, arr: US_AIRPORTS };
+default: return null;
+}
+}
+
+function flightMatchesTripType(flight, tripType) {
+const sets = getRegionSets(tripType);
+if (!sets) return false;
+const dep = flight.depCode?.toUpperCase();
+const arr = flight.arrCode?.toUpperCase();
+if (!dep || !arr) return false;
+return sets.dep.has(dep) && sets.arr.has(arr);
+}
+
+// ── FlightSummaryRow ───────────────────────────────────────────────
+function FlightSummaryRow({ flight }) {
+const cl = flight.passengerLoads?.cabinLoads || {};
+
+function loadCell(cabin) {
+const c = cl[cabin];
+if (!c) return “—”;
+const avail = c.availableSeats !== “” ? c.availableSeats : “—”;
+const sa1   = c.posSA1 !== “” ? c.posSA1 : “—”;
+const actual = c.myActualPosition !== “” ? c.myActualPosition : null;
+return (
+<span style={{ fontFamily: “var(–mono)”, fontSize: 11 }}>
+<span style={{ color: “var(–text)” }}>{avail}</span>
+<span style={{ color: “var(–muted)” }}> / </span>
+<span style={{ color: “var(–accent2)” }}>{sa1}{flight.sa1Estimated ? “*” : “”}</span>
+{actual && <><span style={{ color: “var(–muted)” }}> / </span><span style={{ color: “var(–gold)” }}>{actual}</span></>}
+</span>
+);
+}
+
+return (
+<div style={{
+background: “var(–surface2)”, border: “1px solid var(–border2)”,
+borderRadius: 10, padding: “11px 14px”, marginBottom: 8,
+}}>
+{/* Route + flight number */}
+<div style={{ display: “flex”, alignItems: “center”, gap: 8, marginBottom: 6, flexWrap: “wrap” }}>
+<span style={{ fontFamily: “var(–mono)”, fontSize: 15, fontWeight: 700, color: “var(–accent2)” }}>
+{flight.depCode || “???”}
+</span>
+<span style={{ color: “var(–muted)”, fontSize: 12 }}>
+{flight.depCity || “”}
+</span>
+<span style={{ color: “var(–border2)”, margin: “0 2px” }}>✈</span>
+<span style={{ fontFamily: “var(–mono)”, fontSize: 15, fontWeight: 700, color: “var(–accent2)” }}>
+{flight.arrCode || “???”}
+</span>
+<span style={{ color: “var(–muted)”, fontSize: 12 }}>
+{flight.arrCity || “”}
+</span>
+{flight.airline && <span className=“tag” style={{ marginLeft: 4 }}>{flight.airline}</span>}
+{flight.aircraft && <span style={{ color: “var(–muted)”, fontFamily: “var(–mono)”, fontSize: 11 }}>{flight.aircraft}</span>}
+</div>
+
+```
+  {/* Dates & times */}
+  <div style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--muted)", marginBottom: 8, display: "flex", flexWrap: "wrap", gap: 14 }}>
+    <span>
+      🛫 {flight.departureDate || "—"} {flight.departureTime || "—"}{flight.departureTimeEstimated ? "*" : ""}
+    </span>
+    <span>
+      🛬 {flight.arrivalDate || "—"} {flight.arrivalTime || "—"}{flight.arrivalTimeEstimated ? "*" : ""}
+    </span>
+    {(flight.durationHours !== "" || flight.durationMinutes !== "") && (
+      <span>⏱ {flight.durationHours || 0}h {flight.durationMinutes || 0}m{flight.durationEstimated ? " (est.)" : ""}</span>
+    )}
+  </div>
+
+  {/* Load table */}
+  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, fontFamily: "var(--mono)" }}>
+    <thead>
+      <tr>
+        <th style={{ textAlign: "left", color: "var(--muted)", fontWeight: 500, paddingBottom: 3, fontSize: 10, letterSpacing: ".5px", textTransform: "uppercase" }}>Cabin</th>
+        <th style={{ textAlign: "center", color: "var(--muted)", fontWeight: 500, paddingBottom: 3, fontSize: 10 }}>Avail / SA1 / My Pos</th>
+      </tr>
+    </thead>
+    <tbody>
+      {CABIN_CLASSES.map(cabin => (
+        <tr key={cabin}>
+          <td style={{ color: "var(--muted)", paddingRight: 12, paddingBottom: 2 }}>{CABIN_LABELS[cabin]}</td>
+          <td style={{ textAlign: "center" }}>{loadCell(cabin)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  {flight.sa1Estimated && (
+    <div style={{ fontSize: 10, color: "var(--gold)", marginTop: 4 }}>* SA1 positions are estimates</div>
+  )}
+</div>
+```
+
+);
+}
+
+// ── TripCard ───────────────────────────────────────────────────────
+function TripCard({ trip, onChange, onDelete, allFlights }) {
+const [expanded, setExpanded] = useState(true);
+function upd(field, val) { onChange({ …trip, [field]: val }); }
+
+const typeLabel = TRIP_TYPES.find(t => t.value === trip.tripType)?.label || “No type selected”;
+const dateRange = trip.dateFrom && trip.dateTo
+? `${trip.dateFrom} → ${trip.dateTo}`
+: trip.dateFrom ? `From ${trip.dateFrom}` : “No dates set”;
+
+const relevantFlights = (trip.tripType
+? allFlights.filter(f => {
+if (!flightMatchesTripType(f, trip.tripType)) return false;
+if (!f.departureDate) return false;
+if (trip.dateFrom && f.departureDate < trip.dateFrom) return false;
+if (trip.dateTo && f.departureDate > trip.dateTo) return false;
+return true;
+})
+: []
+).sort((a, b) => {
+const aB = a.passengerLoads?.cabinLoads?.business;
+const bB = b.passengerLoads?.cabinLoads?.business;
+const aNet = (Number(aB?.availableSeats) || 0) - (Number(aB?.upgradableRevenue) || 0);
+const bNet = (Number(bB?.availableSeats) || 0) - (Number(bB?.upgradableRevenue) || 0);
+return bNet - aNet;
+});
+
+return (
+<div className="card trip-card">
+<div className="card-header">
+<div>
+<div className="trip-route">{trip.tripType ? typeLabel : “New Trip”}</div>
+<div className="trip-date">{dateRange}</div>
+</div>
+<div style={{ display: “flex”, gap: 8 }}>
+<button className=“btn btn-ghost btn-sm” onClick={() => setExpanded(!expanded)}>{expanded ? “Collapse” : “Expand”}</button>
+<button className="btn btn-danger btn-sm" onClick={onDelete}>Delete Trip</button>
+</div>
+</div>
+
+```
+  {expanded && (
+    <>
+      <div className="field-row cols-3">
+        <Field label="Trip Type">
+          <select value={trip.tripType} onChange={e => upd("tripType", e.target.value)}>
+            {TRIP_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </Field>
+        <Field label="From Date"><input type="date" value={trip.dateFrom} onChange={e => upd("dateFrom", e.target.value)} /></Field>
+        <Field label="To Date"><input type="date" value={trip.dateTo} onChange={e => upd("dateTo", e.target.value)} /></Field>
+      </div>
+
+      {trip.tripType && (
+        <>
+          <hr className="divider" />
+          <div className="section-label">
+            Matching Flights{relevantFlights.length > 0 ? ` (${relevantFlights.length})` : ""}
+          </div>
+          {relevantFlights.length === 0 ? (
+            <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--muted)", padding: "8px 0" }}>
+              No matching flights stored yet. Add flights in the Flights section below.
+            </div>
+          ) : (
+            relevantFlights.map(f => <FlightSummaryRow key={f.id} flight={f} />)
+          )}
+        </>
+      )}
+    </>
+  )}
+</div>
+```
+
+);
+}
+
+// ── Shared flight mapper ───────────────────────────────────────────
+function mapParsedFlights(arr) {
+return arr.map(f => {
+const loads = emptyPassengerLoads();
+if (f.loads) {
+[“business”, “premiumEconomy”, “economy”].forEach(cabin => {
+const src = f.loads[cabin] || {};
+if (loads.cabinLoads[cabin]) {
+loads.cabinLoads[cabin].availableSeats = src.availableSeats ?? “”;
+loads.cabinLoads[cabin].posSA1 = src.posSA1 ?? “”;
+}
+});
+}
+return {
+…emptyFlight(),
+depCode: f.depCode || “”,
+depCity: f.depCity || “”,
+arrCode: f.arrCode || “”,
+arrCity: f.arrCity || “”,
+airline: f.flightNumber || f.airline || “”,
+aircraft: f.aircraft || “”,
+departureDate: f.departureDate || “”,
+departureTime: f.departureTime || “”,
+departureTimeEstimated: f.departureTimeEstimated || false,
+arrivalDate: f.arrivalDate || f.departureDate || “”,
+arrivalTime: f.arrivalTime || “”,
+arrivalTimeEstimated: f.arrivalTimeEstimated || false,
+durationHours: f.durationHours ?? “”,
+durationMinutes: f.durationMinutes ?? “”,
+durationEstimated: f.durationEstimated || false,
+sa1Estimated: f.sa1Estimated || false,
+passengerLoads: loads,
+};
+});
+}
+
+const PARSE_PROMPT = `You are parsing a United Airlines flight availability screenshot for a non-revenue (standby) traveler.
+
+Extract every FLIGHT SEGMENT and return a JSON array. Rules:
+
+1. Nonstop flights: one object, exact times shown.
+1. Connecting flights: TWO objects (one per segment). Estimate intermediate times since they aren’t shown; mark departureTimeEstimated/arrivalTimeEstimated: true. Estimate segment durations; mark durationEstimated: true.
+1. Load values from “(x/y/z)”: x=Bus/First, y=PremEco, z=Economy. Available row → availableSeats. Standby row → posSA1. Mark sa1Estimated: true always.
+1. Departure date: infer from date header shown (e.g. “Wed, Apr 15”). Use year 2026.
+1. Flight number → “flightNumber” field. Aircraft → “aircraft” field.
+
+Return ONLY a valid JSON array, no markdown, no explanation.
+
+Schema per object:
+{“depCode”:“IAH”,“depCity”:“Houston, TX”,“arrCode”:“LHR”,“arrCity”:“London, UK”,“flightNumber”:“UA 880”,“aircraft”:“Boeing 777-200”,“departureDate”:“2026-04-25”,“departureTime”:“16:20”,“arrivalDate”:“2026-04-26”,“arrivalTime”:“07:45”,“departureTimeEstimated”:false,“arrivalTimeEstimated”:false,“durationHours”:9,“durationMinutes”:25,“durationEstimated”:false,“sa1Estimated”:true,“loads”:{“business”:{“availableSeats”:“19”,“posSA1”:“1”},“premiumEconomy”:{“availableSeats”:“3”,“posSA1”:“0”},“economy”:{“availableSeats”:“137”,“posSA1”:“0”}}}`;
+
+// ── FlightPreviewList (shared) ─────────────────────────────────────
+function FlightPreviewList({ flights, onConfirm, onBack, backLabel = “← Back” }) {
+return (
+<>
+<div style={{ fontSize: 12, color: “var(–muted)”, fontFamily: “var(–mono)”, marginBottom: 14 }}>
+{flights.length} flight segment{flights.length !== 1 ? “s” : “”} ready to import:
+</div>
+{flights.map((f, i) => (
+<div key={i} style={{ background: “var(–surface2)”, border: “1px solid var(–border2)”, borderRadius: 10, padding: “11px 14px”, marginBottom: 9 }}>
+<div style={{ display: “flex”, alignItems: “center”, gap: 10, marginBottom: 5 }}>
+<span style={{ fontFamily: “var(–mono)”, fontSize: 17, fontWeight: 600, color: “var(–accent2)” }}>{f.depCode}</span>
+<span style={{ color: “var(–border2)” }}>✈</span>
+<span style={{ fontFamily: “var(–mono)”, fontSize: 17, fontWeight: 600, color: “var(–accent2)” }}>{f.arrCode}</span>
+{f.airline && <span className="tag">{f.airline}</span>}
+{f.aircraft && <span style={{ fontSize: 11, color: “var(–muted)”, fontFamily: “var(–mono)” }}>{f.aircraft}</span>}
+</div>
+<div style={{ fontFamily: “var(–mono)”, fontSize: 11, color: “var(–muted)”, display: “flex”, flexWrap: “wrap”, gap: 10 }}>
+<span>{f.departureDate} {f.departureTime}{f.departureTimeEstimated ? “*” : “”} → {f.arrivalTime}{f.arrivalTimeEstimated ? “*” : “”}</span>
+{(f.durationHours !== “” || f.durationMinutes !== “”) && (
+<span>{f.durationHours}h {f.durationMinutes}m{f.durationEstimated ? “ (est.)” : “”}</span>
+)}
+</div>
+{(f.durationEstimated || f.arrivalTimeEstimated || f.departureTimeEstimated || f.sa1Estimated) && (
+<div style={{ fontSize: 10, color: “var(–gold)”, fontFamily: “var(–mono)”, marginTop: 4 }}>
+⚠{(f.departureTimeEstimated || f.arrivalTimeEstimated) ? “ Times estimated.” : “”}{f.durationEstimated ? “ Duration estimated.” : “”}{f.sa1Estimated ? “ SA1 positions are estimates.” : “”}
+</div>
+)}
+</div>
+))}
+<div style={{ display: “flex”, gap: 10, marginTop: 14 }}>
+<button className="btn btn-primary" onClick={onConfirm}>Import {flights.length} Flight{flights.length !== 1 ? “s” : “”}</button>
+<button className="btn btn-ghost" onClick={onBack}>{backLabel}</button>
+</div>
+</>
+);
+}
+
+// ── ImportModal ────────────────────────────────────────────────────
+function ImportModal({ onImport, onClose }) {
+const [raw, setRaw] = useState(””);
+const [error, setError] = useState(””);
+const [preview, setPreview] = useState(null);
+
+function parse() {
+setError(””);
+try {
+const arr = JSON.parse(raw.replace(/`json|`/g, “”).trim());
+if (!Array.isArray(arr)) throw new Error(“Expected a JSON array”);
+setPreview(mapParsedFlights(arr));
+} catch (e) { setError(`Parse error: ${e.message}`); }
+}
+
+function confirm() { onImport(preview); onClose(); }
+
+return (
+<div style={{ position: “fixed”, inset: 0, background: “rgba(0,0,0,.78)”, zIndex: 500, display: “flex”, alignItems: “center”, justifyContent: “center”, padding: 20 }}>
+<div style={{ background: “var(–surface)”, border: “1px solid var(–border2)”, borderRadius: 16, padding: 28, maxWidth: 560, width: “100%”, maxHeight: “88vh”, overflowY: “auto” }}>
+<div style={{ display: “flex”, justifyContent: “space-between”, alignItems: “center”, marginBottom: 16 }}>
+<div style={{ fontSize: 16, fontWeight: 700 }}>📷 Import Flights</div>
+<button className="btn btn-ghost btn-xs" onClick={onClose}>✕</button>
+</div>
+
+```
+    {!preview ? (
+      <>
+        <div style={{ background: "rgba(79,142,247,.08)", border: "1px solid rgba(79,142,247,.25)", borderRadius: 10, padding: "12px 14px", marginBottom: 16, fontSize: 12, color: "var(--muted)", lineHeight: 1.8 }}>
+          <strong style={{ color: "var(--accent2)" }}>How to import:</strong><br />
+          1. Share your flight screenshot in <strong style={{ color: "var(--text)" }}>this chat</strong><br />
+          2. Claude will reply with a JSON block<br />
+          3. Copy and paste it below, then click <strong style={{ color: "var(--text)" }}>Preview</strong>
+        </div>
+        <textarea
+          value={raw}
+          onChange={e => { setRaw(e.target.value); setError(""); }}
+          placeholder="Paste the JSON from Claude here…"
+          style={{ width: "100%", height: 180, background: "var(--surface2)", border: "1px solid var(--border2)", borderRadius: 8, padding: 12, fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)", outline: "none", resize: "vertical" }}
+        />
+        {error && <div style={{ color: "var(--danger)", fontFamily: "var(--mono)", fontSize: 12, marginTop: 8 }}>{error}</div>}
+        <div style={{ marginTop: 12 }}>
+          <button className="btn btn-primary" onClick={parse} disabled={!raw.trim()}>Preview Flights</button>
+        </div>
+      </>
+    ) : (
+      <FlightPreviewList flights={preview} onConfirm={confirm} onBack={() => setPreview(null)} />
+    )}
+  </div>
+</div>
+```
+
+);
+}
+
+// ── App ────────────────────────────────────────────────────────────
+function App() {
+const [trips, setTrips] = useState([]);
+const [flights, setFlights] = useState([]);
+const [importing, setImporting] = useState(false);
+const [tab, setTab] = useState(“trips”); // “trips” | “flights”
+
+function addTrip() { setTrips([emptyTrip(), …trips]); }
+function updTrip(id, t) { setTrips(trips.map(x => x.id === id ? t : x)); }
+function delTrip(id) { setTrips(trips.filter(x => x.id !== id)); }
+
+function addFlight() { setFlights([emptyFlight(), …flights]); }
+function updFlight(id, f) { setFlights(flights.map(x => x.id === id ? f : x)); }
+function delFlight(id) { setFlights(flights.filter(x => x.id !== id)); }
+
+function importFlights(newFlights) {
+setFlights(prev => {
+// Remove any existing flight that matches on flight number + dep + arr + departure date
+const deduped = prev.filter(existing =>
+!newFlights.some(incoming =>
+existing.airline === incoming.airline &&
+existing.depCode?.toUpperCase() === incoming.depCode?.toUpperCase() &&
+existing.arrCode?.toUpperCase() === incoming.arrCode?.toUpperCase() &&
+existing.departureDate === incoming.departureDate
+)
+);
+return […newFlights, …deduped];
+});
+setTab(“flights”);
+}
+
+return (
+<>
+<style>{css}</style>
+{importing && <ImportModal onImport={importFlights} onClose={() => setImporting(false)} />}
+<div className="app">
+<div className="header">
+<span style={{ fontSize: 28 }}>✈</span>
+<div>
+<h1>Flight <span>Tracker</span></h1>
+<div style={{ fontSize: 12, color: “var(–muted)”, fontFamily: “var(–mono)”, marginTop: 2 }}>Non-rev travel planner & load tracker</div>
+</div>
+<div style={{ marginLeft: “auto”, display: “flex”, gap: 8 }}>
+{tab === “trips” && (
+<button className="btn btn-ghost" onClick={addTrip}>+ New Trip</button>
+)}
+{tab === “flights” && (
+<>
+<button className=“btn btn-gold btn-sm” onClick={() => setImporting(true)}>📷 Import</button>
+<button className="btn btn-primary" onClick={addFlight}>+ New Flight</button>
+</>
+)}
+</div>
+</div>
+
+```
+    {/* Tab bar */}
+    <div className="tabs">
+      <button className={`tab trips${tab === "trips" ? " active" : ""}`} onClick={() => setTab("trips")}>
+        🗺 Trips {trips.length > 0 && <span style={{ opacity: .6, fontSize: 11 }}>({trips.length})</span>}
+      </button>
+      <button className={`tab flights${tab === "flights" ? " active" : ""}`} onClick={() => setTab("flights")}>
+        ✈ Flights {flights.length > 0 && <span style={{ opacity: .6, fontSize: 11 }}>({flights.length})</span>}
+      </button>
+    </div>
+
+    {/* Trips tab */}
+    {tab === "trips" && (
+      <>
+        {trips.length === 0 ? (
+          <div className="empty">
+            <div className="ico">🗺</div>
+            <p>No trips yet — click <strong>+ New Trip</strong> to get started.</p>
+          </div>
+        ) : (
+          trips.map(trip => (
+            <TripCard key={trip.id} trip={trip} onChange={t => updTrip(trip.id, t)} onDelete={() => delTrip(trip.id)} allFlights={flights} />
+          ))
+        )}
+      </>
+    )}
+
+    {/* Flights tab */}
+    {tab === "flights" && (
+      <>
+        {flights.length === 0 ? (
+          <div className="empty">
+            <div className="ico">✈</div>
+            <p>No flights yet — click <strong>+ New Flight</strong> or <strong>📷 Import</strong> to add some.</p>
+          </div>
+        ) : (
+          flights.map(f => (
+            <FlightEditor key={f.id} flight={f} onChange={u => updFlight(f.id, u)} onDelete={() => delFlight(f.id)} />
+          ))
+        )}
+      </>
+    )}
+  </div>
+</>
+```
+
+);
+}
+
+```
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+```
+
+  </script>
+</body>
+</html>
